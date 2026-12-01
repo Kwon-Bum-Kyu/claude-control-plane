@@ -196,7 +196,7 @@ export const scenarios = [
     // No jobs-directory variable at all: the parent's directory comes from the project (cwd) and the children must land in the same one.
     const r = go(t, fan(decl('ok'), decl('ok')), ['--cwd', work], { env: { CCP_JOBS_DIR: undefined, CLAUDE_PROJECT_DIR: undefined } });
     t.eq(r.status, 0, 'exit code');
-    const jobs = join(realpathSync(t.sb.project), '_workspace', '_jobs'); // the temp root sits behind a symlink on macOS
+    const jobs = join(realpathSync(t.sb.project), '_workspace/_jobs'); // the temp root sits behind a symlink on macOS
     t.ok(r.env?.result_path?.startsWith(jobs), 'the parent result is under the project jobs directory', r.env?.result_path);
     const kids = r.env?.details?.targets ?? [];
     t.eq(kids.length, 2, 'two children');

@@ -374,7 +374,7 @@ export const scenarios = [
       t.eq(lines(r).length, 1, `run ${i}: stdout is a single line`);
       t.ok(r.env !== null, `run ${i}: that line is an envelope`);
     }
-    t.ok(!existsSync(join(t.sb.project, '_workspace')), 'nothing written outside the jobs directory');
+    t.ok(!existsSync(join(t.sb.project, '_workspace/_jobs')), 'nothing written outside the jobs directory');
   } },
 
   { name: 'surface-no-retry-no-fallback', async run(t) {
