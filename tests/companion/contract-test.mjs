@@ -7,9 +7,9 @@
 //      rejects malformed ones — unknown keys, missing required functions.
 //   2. The mock adapter drives the *real* core/runtime.mjs dispatch path
 //      (setup / rescue foreground+background / status / result /
-//      task-worker) end to end, via a subprocess, exactly like the two
+//      task-worker) end to end, via a subprocess, exactly like the
 //      shipped companions do in golden capture.
-//   3. The two shipped adapters' combined surface is exactly the 55-key
+//   3. The shipped adapters' combined surface is exactly the 55-key
 //      frozen contract — no more, no less (§2.5's "차집합 0" check, run here
 //      so it stays enforced going forward instead of being a one-time audit).
 //   4. The rescue `--mcp` pre-check's pure helpers (core/mcp.mjs) and each
@@ -23,19 +23,22 @@
 // adapter used in test 2 — that absence is the extension-contract proof itself.
 
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, readFileSync, readdirSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, readFileSync, readdirSync, mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { filterJobsForCurrentSession, currentSessionId } from '../../plugins/ccp/scripts/core/jobs.mjs';
 import { assertAdapter } from '../../plugins/ccp/scripts/core/runtime.mjs';
+import { validateEnvelope } from '../../plugins/ccp/scripts/lib/envelope-validate.mjs';
 import { parseArgsForAdapter } from '../../plugins/ccp/scripts/core/args.mjs';
 import { killPid } from '../../plugins/ccp/scripts/core/process.mjs';
 import { parseMcpNames, classifyMcpList, compareMcp } from '../../plugins/ccp/scripts/core/mcp.mjs';
 import mockAdapter from './mock/adapter.mjs';
 import codexAdapter from '../../plugins/ccp/scripts/adapters/codex.mjs';
 import antigravityAdapter from '../../plugins/ccp/scripts/adapters/antigravity.mjs';
+import claudeAdapter from '../../plugins/ccp/scripts/adapters/claude.mjs';
+import { createDeclaredAdapter, createFanoutAdapter } from '../../plugins/ccp/scripts/role/adapters.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(HERE, '..', '..');
@@ -73,6 +76,20 @@ function throws(fn) {
 console.log('1. assertAdapter — mock adapter shape');
 
 check('valid mock adapter passes assertAdapter', throws(() => assertAdapter(mockAdapter)) === null);
+
+// The claude adapter and the role layer's synthetic adapters are checked by the real core, not by a copy of it.
+const decl = { bin: '/bin/echo', args: ['{task}'] };
+const fanTargets = [{ kind: 'declared', runner: 'a', model: null, timeoutMs: null, flags: [], def: decl, vars: {} }, { kind: 'builtin', runner: 'codex', model: null, timeoutMs: null, flags: [] }];
+const SYNTHETIC = {
+  'declared runner (with definition)': createDeclaredAdapter('gen', decl, {}),
+  'declared runner (lookup only)': createDeclaredAdapter('gen', null, null),
+  'multi-target (with targets)': createFanoutAdapter(fanTargets),
+  'multi-target (lookup only)': createFanoutAdapter(null),
+};
+check('claude adapter passes assertAdapter', throws(() => assertAdapter(claudeAdapter)) === null);
+for (const [label, adapter] of Object.entries(SYNTHETIC)) {
+  check(`${label} adapter passes assertAdapter`, throws(() => assertAdapter(adapter)) === null, throws(() => assertAdapter(adapter)));
+}
 
 {
   // Unknown-key negative test: a plausible typo (resutlIncompleteCode) must
@@ -527,6 +544,16 @@ const FROZEN_CONTRACT = [
   check('shipped-adapter surface has 0 keys outside the contract', unknownInSurface.length === 0, JSON.stringify(unknownInSurface));
   check('shipped-adapter surface covers all 55 contracted keys', missingFromSurface.length === 0, JSON.stringify(missingFromSurface));
   check('union(codex, antigravity) === 55', union.size === 55, `got ${union.size}`);
+
+  const all = new Set([...union, ...surfaceKeys(claudeAdapter)]);
+  check('claude adapter surface has 0 keys outside the contract', surfaceKeys(claudeAdapter).every((k) => contractSet.has(k)), JSON.stringify(surfaceKeys(claudeAdapter).filter((k) => !contractSet.has(k))));
+  for (const [label, adapter] of Object.entries(SYNTHETIC)) {
+    const keys = surfaceKeys(adapter);
+    const outside = keys.filter((k) => !contractSet.has(k));
+    check(`${label} adapter surface has 0 keys outside the contract`, outside.length === 0, JSON.stringify(outside));
+    for (const k of keys) all.add(k);
+  }
+  check('union(codex, antigravity, claude, and the synthetic adapters) === 55', all.size === 55 && [...all].every((k) => contractSet.has(k)), `got ${all.size}`);
 }
 
 // ---------------------------------------------------------------------------
@@ -769,7 +796,7 @@ const readMeta = (jobsDir, id) => JSON.parse(readFileSync(join(jobsDir, id, 'met
   expectRow('antigravity', ['rescue', '--timeout-ms=1234', '--task=abc', '--mcp=x'], { flags: { timeoutMs: 1234, task: 'abc', mcp: 'x' }, unknown: [] });
   expectRow('antigravity', ['rescue', '--zzz=1', '--', 't'], { unknown: ['--zzz'] });
   expectRow('antigravity', ['rescue', '--background=false', '--', 't'], { flags: { background: 'false' } });
-  expectRow('antigravity', ['rescue', '--model', 'gpt', '--', 't'], { unknown: ['--model'], positional: ['gpt', 't'] });
+  expectRow('antigravity', ['rescue', '--model', 'gpt', '--', 't'], { flags: { model: 'gpt' }, positional: ['t'], unknown: [] });
   expectRow('antigravity', ['rescue', '--constructor', '--', 't'], { unknown: ['--constructor'] });
   for (const cli of CLIS) {
     expectRow(cli, ['rescue', '-x', '--', 't'], { unknown: ['-x'] });
@@ -792,7 +819,7 @@ withJobsDir((jobsDir) => {
   {
     const agy = run('antigravity', ['rescue', '--model', 'x', '--', 'task']);
     const cdx = run('codex', ['rescue', '--model', 'x', '--', 'task']);
-    check('--model is rejected by antigravity and accepted by codex', rejectedWith(agy, '--model') && cdx.status === 0, JSON.stringify({ agy: agy.envelope, codexStatus: cdx.status, codex: cdx.envelope }));
+    check('--model is accepted by both companions', !rejectedWith(agy, '--model') && errCode(agy) === 'CCP-AG-001' && cdx.status === 0, JSON.stringify({ agy: agy.envelope, codexStatus: cdx.status, codex: cdx.envelope }));
   }
   {
     const bad = CLIS.map((cli) => ({ cli, r: run(cli, ['rescue', '-x', '--', 'task']) })).filter(({ r }) => !rejectedWith(r, '-x'));
@@ -858,14 +885,15 @@ withJobsDir((jobsDir) => {
 
 {
   const flags = antigravityAdapter.supports.flags;
-  const gone = ['summary-only', 'poll-interval-ms', 'renew', 'model'].filter((n) => Object.hasOwn(flags, n));
-  const cwdOk = JSON.stringify(flags.cwd) === JSON.stringify({ key: 'cwd', type: 'string' });
+  const gone = ['summary-only', 'poll-interval-ms', 'renew'].filter((n) => Object.hasOwn(flags, n));
+  const cwdOk = JSON.stringify(flags.cwd) === JSON.stringify({ key: 'cwd', type: 'string' }) &&
+    JSON.stringify(flags.model) === JSON.stringify({ key: 'model', type: 'string' });
   const bad = withJobsDir((jobsDir) =>
     [['--summary-only'], ['--poll-interval-ms', '5'], ['--renew']]
       .map((f) => ({ f, r: runCompanion('antigravity', ['rescue', ...f, '--', 't'], { jobsDir }) }))
       .filter(({ f, r }) => !rejectedWith(r, f[0]))
       .map(({ f, r }) => ({ f, envelope: r.envelope })));
-  check('antigravity no longer declares the no-op flags and declares --cwd', gone.length === 0 && cwdOk && bad.length === 0, JSON.stringify({ gone, cwd: flags.cwd, bad }));
+  check('antigravity no longer declares the no-op flags, and declares --cwd and --model', gone.length === 0 && cwdOk && bad.length === 0, JSON.stringify({ gone, cwd: flags.cwd, bad }));
 }
 
 {
@@ -963,6 +991,100 @@ withJobsDir((jobsDir) => {
   }
   check('--fallback-claude=false and =true mean the same thing on both companions', bad.length === 0, JSON.stringify(bad));
 });
+
+// ---------------------------------------------------------------------------
+// 7. buildArgs input (job directory, effective timeout) and the widened mode enum
+// ---------------------------------------------------------------------------
+
+console.log('\n7. buildArgs input and envelope mode enum');
+
+{
+  const VARIANT = join(HERE, 'mock', 'variant-companion.mjs');
+  const record = (variant, args) =>
+    withJobsDir((jobsDir) => {
+      const recordFile = join(jobsDir, 'record.jsonl');
+      const r = spawnSync(process.execPath, [VARIANT, ...args], {
+        encoding: 'utf8',
+        env: { ...process.env, CCP_MOCK_VARIANT: variant, CCP_MOCK_BIN: MOCK_STUB, CCP_MOCK_MODE: 'ok', CCP_JOBS_DIR: jobsDir, CCP_MOCK_RECORD_FILE: recordFile },
+        timeout: 15000,
+      });
+      let envelope = null;
+      try { envelope = JSON.parse((r.stdout || '').trim().split('\n').pop()); } catch { /* leave null */ }
+      const read = () => { try { return readFileSync(recordFile, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
+      let inputs = read();
+      // The background worker is detached; wait for its call to be recorded.
+      for (const until = Date.now() + 8000; inputs.length === 0 && Date.now() < until; inputs = read()) spawnSync(process.execPath, ['-e', 'setTimeout(()=>{}, 100)']);
+      return { envelope, inputs, jobsDir, jobDirExisted: typeof inputs[0]?.jobDir === 'string' && existsSync(inputs[0].jobDir) };
+    });
+
+  const persisted = record('record-build-input-persist', ['rescue', '--', 'x']);
+  check(
+    'foreground run with a job record passes the job directory to buildArgs',
+    persisted.inputs[0]?.jobDir === join(persisted.jobsDir, persisted.envelope?.details?.job_id) && persisted.jobDirExisted,
+    JSON.stringify(persisted.inputs[0])
+  );
+
+  const plain = record('record-build-input', ['rescue', '--', 'x']);
+  check('foreground run without a job record passes a null job directory', plain.inputs[0]?.jobDir === null, JSON.stringify(plain.inputs[0]));
+
+  const bg = record('record-build-input', ['rescue', '--background', '--', 'x']);
+  check(
+    'background worker passes the job directory to buildArgs',
+    bg.inputs[0]?.jobDir === join(bg.jobsDir, bg.envelope?.job_id),
+    JSON.stringify({ input: bg.inputs[0], envelope: bg.envelope })
+  );
+
+  const timeouts = [
+    [['rescue', '--timeout-ms', '20000', '--', 'x'], 20000, 'explicit value'],
+    [['rescue', '--timeout-ms', '100', '--', 'x'], 5000, 'value below the minimum is raised'],
+    [['rescue', '--', 'x'], 30000, 'foreground default'],
+    [['rescue', '--background', '--', 'x'], 5000, 'background default'],
+  ];
+  for (const [args, want, label] of timeouts) {
+    const r = record('record-build-input', args);
+    check(`buildArgs receives the effective timeout (${label})`, r.inputs[0]?.timeoutMs === want, JSON.stringify({ got: r.inputs[0]?.timeoutMs, want }));
+  }
+}
+
+{
+  const schema = JSON.parse(readFileSync(join(REPO_ROOT, 'plugins', 'ccp', 'schemas', 'envelope.schema.json'), 'utf8'));
+  const findDetails = (node) => {
+    if (node && typeof node === 'object') {
+      if (node.properties?.mode?.enum && node.allOf) return node;
+      for (const v of Object.values(node)) { const f = findDetails(v); if (f) return f; }
+    }
+    return null;
+  };
+  const d = findDetails(schema);
+  check(
+    'schema details.mode enum lists the six modes',
+    JSON.stringify([...(d?.properties?.mode?.enum ?? [])].sort()) === JSON.stringify(['antigravity', 'claude', 'codex', 'fanout', 'router', 'runner']),
+    JSON.stringify(d?.properties?.mode?.enum)
+  );
+  const branch = (mode) => d?.allOf?.find((b) => b.if?.properties?.mode?.const === mode)?.then?.properties;
+  check('schema describes the runner field', branch('runner')?.runner?.type === 'string');
+  check('schema describes the targets field', branch('fanout')?.targets?.type === 'array');
+  check('schema describes the cost_usd field', JSON.stringify(branch('claude')?.cost_usd?.type) === JSON.stringify(['number', 'null']));
+
+  const ok = (mode) => ({ summary: 's', result_path: null, tokens: { input: 0, output: 0 }, exit_code: 0, details: { mode } });
+  for (const mode of ['runner', 'claude', 'fanout']) {
+    check(`validator accepts details.mode ${mode}`, validateEnvelope(ok(mode)).valid === true, JSON.stringify(validateEnvelope(ok(mode)).errors));
+  }
+  check('validator still flags an unknown details.mode', validateEnvelope(ok('zzz')).valid === false);
+}
+
+// emit path: an unknown mode warns on stderr, and throws under the strict flag
+{
+  const emitScript = `import { emitSuccess } from ${JSON.stringify(pathToFileURL(join(REPO_ROOT, 'plugins', 'ccp', 'scripts', 'core', 'envelope.mjs')).href)};
+emitSuccess({ summary: 's', tokens: { input: 0, output: 0 }, details: { mode: process.argv[1] } });`;
+  const emitRun = (mode, strict) => spawnSync(process.execPath, ['--input-type=module', '-e', emitScript, mode], { encoding: 'utf8', env: { ...process.env, CCP_ENVELOPE_STRICT: strict ? '1' : '0' } });
+  const quiet = ['runner', 'claude', 'fanout'].map((m) => emitRun(m, false));
+  check('emitting runner, claude and fanout envelopes prints no warning', quiet.every((r) => r.status === 0 && !/envelope-validate/.test(r.stderr)), JSON.stringify(quiet.map((r) => r.stderr)));
+  const warn = emitRun('zzz', false);
+  check('emitting an unknown mode warns on stderr', warn.status === 0 && /details\.mode "zzz"/.test(warn.stderr), warn.stderr);
+  const strict = emitRun('zzz', true);
+  check('emitting an unknown mode throws under strict validation', strict.status !== 0 && /details\.mode "zzz"/.test(strict.stderr), strict.stderr);
+}
 
 // ---------------------------------------------------------------------------
 
