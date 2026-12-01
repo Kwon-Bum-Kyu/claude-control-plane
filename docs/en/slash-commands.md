@@ -1,10 +1,10 @@
 # Slash commands
 
-This document covers the slash commands CCP provides, rescue flags, running a companion directly, `/ccp:audit`, and the shape of the response envelope. See [Getting started](./getting-started.md) for the install and authentication steps, and [Router](./router.md) for how prompts without a slash command are routed.
+This document covers the slash commands CCP provides, the role commands, rescue flags, running a companion directly, `/ccp:audit`, and the shape of the response envelope. See [Getting started](./getting-started.md) for the install and authentication steps, and [Router](./router.md) for how prompts without a slash command are routed.
 
 ## Command list
 
-CCP provides 9 slash commands under the `/ccp:` namespace. Each command file's stem is the command name. For example, the `antigravity-rescue.md` file becomes the `/ccp:antigravity-rescue` command.
+CCP provides 13 slash commands under the `/ccp:` namespace. Each command file's stem is the command name. For example, the `antigravity-rescue.md` file becomes the `/ccp:antigravity-rescue` command.
 
 | Command | Description | Arguments |
 |---|---|---|
@@ -12,10 +12,14 @@ CCP provides 9 slash commands under the `/ccp:` namespace. Each command file's s
 | `/ccp:antigravity-status` | Checks the current status of an Antigravity job created with `--background`. | `<job_id>` |
 | `/ccp:antigravity-result` | Retrieves the result of a completed Antigravity background job. | `<job_id>` |
 | `/ccp:antigravity-setup` | Checks the Antigravity CLI (agy)'s install and authentication status, and shows install or re-authentication guidance on failure. | None |
+| `/ccp:claude-setup` | Checks the Claude Code CLI (`claude`)'s install and sign-in status, and shows install or re-authentication guidance on failure. | None |
 | `/ccp:codex-rescue` | Delegates work Codex is strong at (code review, bug investigation, diff analysis), reducing the main Claude context's token usage. | `<task> [--background] [--model NAME] [--effort low\|medium\|high] [--sandbox MODE] [--cwd DIR] [--timeout-ms N] [--fallback-claude] [--mcp NAME[,NAME...]]` |
 | `/ccp:codex-status` | Checks the current status of a Codex job created with `--background`. | `<job_id>` |
 | `/ccp:codex-result` | Retrieves the result of a completed Codex background job. | `<job_id>` |
 | `/ccp:codex-setup` | Checks the Codex CLI's install and OAuth authentication status, and shows install or re-authentication guidance on failure. | `""`(no arguments) |
+| `/ccp:role` | Delegates work to the runner (or runners) that a role defined in `ccp.json` points to, reducing the main Claude context's token usage. See the [Roles](./roles.md) document for role settings. | `<role> <task> [--background] [--model NAME] [--cwd DIR] [--timeout-ms N]` |
+| `/ccp:role-status` | Checks the current status of a job created by running `/ccp:role` with `--background`. | `<job_id>` |
+| `/ccp:role-result` | Retrieves the result of a completed `/ccp:role` background job. | `<job_id>` |
 | `/ccp:audit` | A command ported from ecc's harness-audit.js. Scores CCP job records across 8 categories and writes a report. | `"[--since YYYY-MM-DD] [--format md\|json]"` |
 
 ## rescue flags
@@ -35,7 +39,7 @@ The flags `/ccp:antigravity-rescue` and `/ccp:codex-rescue` accept are as follow
 | `--effort low\|medium\|high` | Declared as a bool flag, but always rejects with `CCP-INVALID-001`("`--effort` is not supported by Antigravity") regardless of the value. | A string enum. Converted to `-c model_reasoning_effort=<level>` and passed as a codex config override. | None |
 | `--write` | Declared as a bool flag, but always rejects with `CCP-INVALID-001`("`--write` is not supported by Antigravity") regardless of the value. | Not declared. Giving it is rejected with `CCP-INVALID-001`. | None |
 | `--cwd DIR` | A string. The delegated CLI runs in this directory; no separate flag is passed to agy. If it is not an existing directory, it is rejected with `CCP-INVALID-001` before the CLI runs. | A string. The working directory and the existence check are the same as Antigravity, and it is also passed to codex exec as `-C <dir>`. | `process.cwd()` for both CLIs. |
-| `--model NAME` | Not declared. There is no model-selection flag, and giving it is rejected with `CCP-INVALID-001`. | A string. Passed to codex exec as `-m <model>`; if omitted, uses the codex CLI's own default model. | None(uses the codex CLI's own default if omitted) |
+| `--model NAME` | A string. Passed to agy as `--model <value>`. The value is a slug or display name shown by `agy models`, and a wrong value stops with `CCP-AG-003`. | A string. Passed to codex exec as `-m <model>`; if omitted, uses the codex CLI's own default model. | None(uses each CLI's own default if omitted) |
 
 The `--mcp` value is a comma-separated list of MCP server names. Leading and trailing spaces and empty items are dropped, and a repeated name is checked only once. A name must start with a letter or digit and may contain only letters, digits, `.`, `_`, and `-`. A value that breaks this rule, or an empty value, is rejected with `CCP-INVALID-001`. Names are compared with the registered list by exact, case-sensitive match. When given together with `--fallback-claude`, both the value check and the pre-check are skipped. A background call goes through the same pre-check before any job is created, and returns an error envelope instead of a `job_id` if the check fails. CCP never runs the register or enable command it suggests. Because the raw list output can contain secrets such as authentication headers, only server names and enabled states are read from it, and it is never stored or printed anywhere.
 
@@ -67,12 +71,24 @@ The `status` and `result` handlers can also take the value as `--job-id <uuid>` 
 
 Antigravity actually validates that job_id satisfies the UUID v4 regex `^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`. Codex does not declare this validation function, so any non-empty value passes. Codex's job_id has no format check.
 
+## Role commands
+
+`/ccp:role`, `/ccp:role-status`, and `/ccp:role-result` delegate work through roles defined in `ccp.json`. A role points to one runner (Codex, Antigravity, Claude, or a CLI you declared) or to several targets. The location and format of the config files, the merge rules, and the role keys are in the [Roles](./roles.md) document; this section covers only the shape of the commands.
+
+In `/ccp:role <role> <task>`, the first word is the role name and everything after it is the task. The command runs `role-companion.mjs rescue <role> ... -- "<task>"` through the `role-rescue` subagent. The flags it accepts are `--background`, `--model NAME`, `--cwd DIR`, and `--timeout-ms N`, and a value given on the command line wins over the value written in the role. Other settings such as the effort level, sandbox, and MCP servers belong to the role definition, not the command line. `--model` cannot be given to a role with several targets and is rejected with `CCP-INVALID-001`. For a foreground call run through the slash command, the subagent adds `--timeout-ms 540000`, so that value wins over the role's `timeout_ms`. This does not apply to background calls or to running the companion directly.
+
+A role with several targets runs all of its targets in parallel and returns one envelope. `summary` starts with a head line of the form `fan-out N targets: K ok, M failed`, and `details.targets` has one entry per target with `runner`, `model`, `ok`, `error_code`, `recovery`, `job_id`, and `result_path`. If only some targets fail, the envelope is a success envelope, and `CCP-ROLE-004` is returned only when every target fails. A foreground Codex target whose summary was not truncated leaves no job record, so `job_id` and `result_path` of its entry are `null`.
+
+A role job accepted with `--background` is looked up with `/ccp:role-status <job_id>` and `/ccp:role-result <job_id>`. A role with several targets is also accepted under a single `job_id`. A lookup does not read the config files; it picks the adapter from the `mode` recorded in the job record, and a role is resolved once, when the call is accepted. Editing or deleting `ccp.json` after that does not affect an accepted job. A job of a role that points to Codex or Antigravity can also be looked up with that CLI's own status and result commands. The rule by which status finalizes an orphaned job as `failed` is the same as for the other status commands.
+
+`/ccp:claude-setup` takes no arguments and checks the install (2.0.0 or later) and sign-in status of the `claude` CLI. The output of the sign-in check can contain account information, so it is not copied into the envelope or the job files. On failure it returns `CCP-CLAUDE-004` (not installed), `CCP-CLAUDE-005` (version too old), or `CCP-CLAUDE-006` (not signed in).
+
 ## Running a companion directly
 
 The companion script declares more subcommands than the slash commands. You can run it directly in the following form.
 
 ```
-node plugins/ccp/scripts/companion.mjs <antigravity|codex> <subcommand> [...args]
+node plugins/ccp/scripts/companion.mjs <antigravity|claude|codex> <subcommand> [...args]
 ```
 
 Or use the CLI-fixed aliases.
@@ -82,11 +98,18 @@ node plugins/ccp/scripts/antigravity-companion.mjs <subcommand> [...args]
 node plugins/ccp/scripts/codex-companion.mjs <subcommand> [...args]
 ```
 
-The subcommands Antigravity declares are `rescue`, `status`, `result`, `setup`, `preflight`. The subcommands Codex declares are `setup`, `rescue`, `status`, `result`, `cancel`.
+Roles run through a separate entry point. Lookups and cancellation pick the adapter from the `mode` in the job record, so they need no config file.
+
+```
+node plugins/ccp/scripts/role-companion.mjs rescue <role> [flags] -- "<task>"
+node plugins/ccp/scripts/role-companion.mjs <status|result|cancel> <job_id>
+```
+
+The subcommands Antigravity declares are `rescue`, `status`, `result`, `setup`, `preflight`. The subcommands Claude declares are `setup`, `rescue`, `status`, `result`, `cancel`. The subcommands Codex declares are `setup`, `rescue`, `status`, `result`, `cancel`.
 
 `preflight` is Antigravity-only and has no slash command. It is meant to be called directly by harness scripts to pre-check authentication status.
 
-`cancel` is Codex-only and has no slash command. It cancels an in-progress job. The worker process and the CLI it runs are in the same process group, so the termination signal (SIGTERM) goes to the whole group and the delegated CLI stops too. If the group cannot be signaled, only the worker process is signaled. A CLI that ignores the termination signal, or a child process that started its own process group, can be left running. Calling it on a job that cannot be canceled returns an error. See the "Error codes" section of the [Troubleshooting](./troubleshooting.md) document for the cause and remedy.
+`cancel` has no slash command and is run as `role-companion.mjs cancel <job_id>`. It can cancel jobs of Codex, Claude, and declared runners, and jobs of multi-target (`fanout`) roles; for Codex and Claude, `companion.mjs <codex|claude> cancel <job_id>` works as well. Antigravity does not declare `cancel`, so it is rejected with `CCP-INVALID-001`. It cancels an in-progress job. The worker process and the CLI it runs are in the same process group, so the termination signal (SIGTERM) goes to the whole group and the delegated CLI stops too. If the group cannot be signaled, only the worker process is signaled. A CLI that ignores the termination signal, or a child process that started its own process group, can be left running. Calling it on a job that cannot be canceled returns an error. See the "Error codes" section of the [Troubleshooting](./troubleshooting.md) document for the cause and remedy.
 
 ## /ccp:audit
 
@@ -121,11 +144,20 @@ CCP's companion and audit script respond in one of three shapes: success, backgr
 
 The success envelope's keys are frozen in the schema with `additionalProperties: false`, and there are only 7: `summary`, `summary_truncated`, `result_path`, `tokens`, `exit_code`, `auto_routed`, `details`. Of these, `summary`, `tokens`, and `exit_code` are required.
 
-`tokens`'s shape differs by CLI. Antigravity's is `{ input, output, estimated: true }`, a value estimated by multiplying the character count by 0.25, while Codex's is `{ input, cached, output, total }`, with no `estimated` field, and it is a measured value. `total` is `max(0, input - cached) + output`, that is, only the newly-billed tokens with the cached portion excluded.
+`tokens`'s shape differs by CLI. Antigravity's is `{ input, output, estimated: true }`, a value estimated by multiplying the character count by 0.25, while Codex's is `{ input, cached, output, total }`, with no `estimated` field, and it is a measured value. `total` is `max(0, input - cached) + output`, that is, only the newly-billed tokens with the cached portion excluded. Claude's is `{ input, cached, output, estimated: false }`, as reported by the Claude CLI. A role with several targets reports `{ input, output, estimated }`, the sum of the `input` and `output` of the targets that succeeded.
 
-`details.mode`'s actual value depends on the subcommand for Antigravity. `rescue` and `result` are `antigravity`, background acceptance is `background`, and using `--fallback-claude` gives `fallback_claude`. `setup`, `preflight`, and `status` have no `mode` key in `details` at all. Codex is always `codex`, regardless of subcommand.
+`details.mode`'s actual value depends on the subcommand for Antigravity. `rescue` and `result` are `antigravity`, background acceptance is `background`, and using `--fallback-claude` gives `fallback_claude`. `setup`, `preflight`, and `status` have no `mode` key in `details` at all. Codex is always `codex`, regardless of subcommand. Claude is always `claude`. The role layer uses `runner` for a CLI you declared and `fanout` for a role with several targets. The values the schema allows are as follows.
 
-`result_path` becomes `null` only during a Codex foreground rescue where the summary was not truncated. This is because no job record is left at all in that case. Antigravity always leaves a job record even in the foreground, so `result_path` is always populated.
+| `details.mode` | Meaning |
+|---|---|
+| `antigravity` | The `rescue` and `result` responses of Antigravity. |
+| `claude` | The response of the Claude runner. |
+| `codex` | The response of Codex. |
+| `fanout` | The response of a role with several targets. `details.targets` has one entry per target. |
+| `router` | The router's decision response. |
+| `runner` | The response of a CLI declared under `runners` in `ccp.json`. `details.runner` holds the declared name. |
+
+`result_path` becomes `null` only during a Codex foreground rescue where the summary was not truncated. This is because no job record is left at all in that case. Antigravity always leaves a job record even in the foreground, so `result_path` is always populated, and so it is for the Claude runner, declared runners, and roles with several targets.
 
 `summary` never exceeds 500 characters. If it would exceed 500, it is truncated first at a sentence boundary; if that boundary falls below 60% of the budget, it is truncated at a whitespace boundary instead; failing that, it is truncated at the specified length as-is. A `...(truncated)` marker is appended at the cut point, and only then is `summary_truncated` `true`. It is not explicitly set to `false` when not truncated. The full text remains in the file `result_path` points to.
 

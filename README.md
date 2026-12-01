@@ -29,7 +29,10 @@ Antigravity 위임은 agy가 요청하는 도구 권한을 기본적으로 자�
 ```
 /ccp:antigravity-setup
 /ccp:codex-setup
+/ccp:claude-setup
 ```
+
+`/ccp:claude-setup`은 역할의 러너로 Claude CLI를 쓸 때만 필요합니다.
 
 Node.js 버전 요구사항과 각 CLI의 설치·인증 절차는 [시작하기](./docs/ko/getting-started.md) 문서에서 확인할 수 있습니다.
 
@@ -47,12 +50,31 @@ Node.js 버전 요구사항과 각 CLI의 설치·인증 절차는 [시작하기
 /ccp:codex-rescue "이 PR 의 diff 를 검토하고 잠재적 버그를 알려줘"
 ```
 
-두 예시 모두 메인 세션에는 요약과 결과 파일 경로만 돌아옵니다. 나머지 사용법은 [슬래시 커맨드](./docs/ko/slash-commands.md) 문서에서 확인할 수 있습니다.
+두 예시 모두 메인 세션에는 요약과 결과 파일 경로만 돌아옵니다.
+
+러너와 모델을 호출마다 적는 대신 역할로 묶어 둘 수도 있습니다. `~/.claude/ccp.json`에 다음처럼 역할을 정의하면,
+
+```json
+{
+  "roles": {
+    "research": { "runner": "antigravity" }
+  }
+}
+```
+
+역할 이름으로 위임할 수 있습니다.
+
+```
+/ccp:role research "이 저장소의 핵심 구조를 요약해줘"
+```
+
+설정 파일의 형식과 병합 규칙, 다중 대상은 [역할 설정](./docs/ko/roles.md) 문서에서 확인할 수 있습니다. 나머지 사용법은 [슬래시 커맨드](./docs/ko/slash-commands.md) 문서에서 확인할 수 있습니다.
 
 ## 문서
 
 - [시작하기](./docs/ko/getting-started.md): 사전 조건, CLI 설치와 인증, 첫 위임 예시, 설정과 보안을 다룹니다.
 - [슬래시 커맨드](./docs/ko/slash-commands.md): 커맨드 목록과 플래그, 응답 envelope을 안내합니다.
+- [역할 설정](./docs/ko/roles.md): `ccp.json`의 역할과 러너, 다중 대상, claude 러너를 설명합니다.
 - [라우터](./docs/ko/router.md): 3-way 라우팅 결정 방식을 설명합니다.
 - [아키텍처](./docs/ko/architecture.md): 설계 원칙과 위임 경로를 설명합니다.
 - [문제 해결](./docs/ko/troubleshooting.md): 에러 코드와 자주 묻는 질문을 정리합니다.

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Static check of the task-forwarding wording in the two rescue slash commands
- * and the two rescue subagent definitions.
+ * Static check of the task-forwarding wording in the three rescue slash commands
+ * and the three rescue subagent definitions (codex, antigravity, role).
  *
  * Commands: a Delegation block that tells the main agent to invoke the rescue
  * subagent with the Agent tool and pass the raw request unchanged, with
@@ -12,6 +12,9 @@
  * prompt as data, the verbatim sentence in the description, and an Example
  * line in each CLI's task position that does not start a pattern line and
  * does not reuse a task string from the live-model forwarding measurement.
+ * The role query commands (role-status, role-result, claude-setup) must run
+ * exactly one fixed companion line and allow only Bash, and no role-cancel
+ * command may exist.
  * Every check also has a negative twin: a mutated copy must make exactly that
  * check fail, so no check is vacuous.
  *
@@ -21,14 +24,14 @@
  * This proves the wording is present only; it does not prove that a model
  * follows it.
  */
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
-const DEFINITIONS = { codex: 'plugins/ccp/agents/codex-rescue.md', antigravity: 'plugins/ccp/agents/antigravity-rescue.md' };
-const COMMANDS = { codex: 'plugins/ccp/commands/codex-rescue.md', antigravity: 'plugins/ccp/commands/antigravity-rescue.md' };
+const DEFINITIONS = { codex: 'plugins/ccp/agents/codex-rescue.md', antigravity: 'plugins/ccp/agents/antigravity-rescue.md', role: 'plugins/ccp/agents/role-rescue.md' };
+const COMMANDS = { codex: 'plugins/ccp/commands/codex-rescue.md', antigravity: 'plugins/ccp/commands/antigravity-rescue.md', role: 'plugins/ccp/commands/role.md' };
 
 const TASK_HEADING = '### Task Text';
 const EXAMPLE_HEADING = '### Example';
@@ -41,7 +44,19 @@ const TASK_TOKENS = {
   quoteOnly: 'The only change you make inside the quotes is escaping each double quote',
   runFirst: 'Never reply without running the companion first.',
 };
-const SLOTS = { codex: '-- "', antigravity: '--task "' };
+const SLOTS = { codex: '-- "', antigravity: '--task "', role: '-- "' };
+// Task Text: the role definition rewords two sentences for the role name; every
+// other sentence must stay byte-identical to the codex block.
+const CODEX_FULL = "The prompt you receive is the user's task text, in full.";
+const ROLE_FULL = "The first word of the prompt you receive is the role name, and everything after it is the user's task text, in full.";
+const CODEX_TAKE_OUT = 'The only text you take out is a routing flag that appears in the pattern above (for example `--background`), which goes into the command as that flag instead.';
+const ROLE_TAKE_OUT = 'The only text you take out is the role name, which goes in the `<role>` position, and a routing flag that appears in the pattern above (for example `--background`), which goes into the command as that flag instead.';
+const normRoleTask = (b) => b?.replace(ROLE_FULL, CODEX_FULL).replace(ROLE_TAKE_OUT, CODEX_TAKE_OUT);
+const ROLE_TOKENS = {
+  firstWord: 'The first word of the prompt you receive is the role name.',
+  noGuess: 'Do not choose, correct, or guess a role name yourself',
+};
+const ROLE_HEADING = '### Role Name';
 const PATTERN_LINE_START = 'node "${CLAUDE_PLUGIN_ROOT}';
 // Task strings used when measuring forwarding with live models. An example
 // that reuses one of them would contaminate that measurement.
@@ -58,6 +73,14 @@ const CMD_TOKENS = (cli) => ({
   noSelfAnswer: 'Do not answer the request yourself',
   noDirectRun: `do not run \`${cli}-companion.mjs\` with \`Bash\` yourself`,
 });
+const PATTERN_PREFIX = 'node "${CLAUDE_PLUGIN_ROOT}/scripts/';
+// Query commands: file -> the one companion line the file must carry (no subagent, Bash only).
+const QUERY_COMMANDS = {
+  'plugins/ccp/commands/role-status.md': `${PATTERN_PREFIX}role-companion.mjs" status <job_id>`,
+  'plugins/ccp/commands/role-result.md': `${PATTERN_PREFIX}role-companion.mjs" result <job_id>`,
+  'plugins/ccp/commands/claude-setup.md': `${PATTERN_PREFIX}companion.mjs" claude setup`,
+};
+const NO_CANCEL_COMMAND = 'plugins/ccp/commands/role-cancel.md';
 const RAW_LABEL = 'Raw user request:';
 const ARGS = '$ARGUMENTS';
 
@@ -119,10 +142,39 @@ function checkDefinition(text, cli) {
     ok: m !== null && !MEASUREMENT_TASKS.includes(m[1]),
     detail: 'Example task must differ from every measurement task',
   });
+  if (cli === 'role') {
+    const rn = extractBlock(text, ROLE_HEADING);
+    results.push({ name: 'role-heading', ok: rn !== null, detail: `"${ROLE_HEADING}" must appear exactly once` });
+    for (const [key, token] of Object.entries(ROLE_TOKENS)) {
+      results.push({
+        name: `role-token:${key}`,
+        ok: rn !== null && rn.includes(token),
+        detail: `Role Name block must contain ${token}`,
+      });
+    }
+  }
   return results;
 }
 
-/** @returns {{ name: string, ok: boolean, detail: string }[]} 10 results */
+/** Items of the allowed-tools list in the frontmatter. */
+const allowedTools = (text) => {
+  const fm = frontmatter(text);
+  const at = fm.indexOf('allowed-tools:');
+  if (at === -1) return null;
+  const items = [];
+  for (const l of fm.slice(at + 1)) { if (!l.startsWith('  - ')) break; items.push(l.slice(4)); }
+  return items;
+};
+
+/** Checks of a query command: the fixed companion line occurs exactly once and Bash is the only tool. */
+function checkQuery(text, line) {
+  return [
+    { name: 'query-line', ok: text.split('\n').filter((l) => l === line).length === 1, detail: `the line ${line} must occur exactly once` },
+    { name: 'query-tools', ok: JSON.stringify(allowedTools(text)) === '["Bash"]', detail: 'allowed-tools must list Bash and nothing else' },
+  ];
+}
+
+/** @returns {{ name: string, ok: boolean, detail: string }[]} 11 results */
 function checkCommand(text, cli) {
   const block = extractBlock(text, DELEGATION_HEADING);
   const fm = frontmatter(text);
@@ -150,6 +202,11 @@ function checkCommand(text, cli) {
   });
   results.push({ name: 'allowed-agent', ok: fm.includes('  - Agent'), detail: 'allowed-tools must list Agent' });
   results.push({ name: 'allowed-bash', ok: fm.includes('  - Bash'), detail: 'allowed-tools must keep Bash' });
+  results.push({
+    name: 'allowed-exact',
+    ok: JSON.stringify(allowedTools(text)) === '["Bash","Agent"]',
+    detail: 'allowed-tools must be exactly Bash and Agent (no Read or other tool on the command side)',
+  });
   return results;
 }
 
@@ -170,6 +227,10 @@ const DEF_MUTATIONS = (cli) => ({
   'example-slot': (t) => t.replaceAll(SLOTS[cli], () => '"'),
   'example-not-pattern-line': (t) => t.replace('\nFor the task text ', () => '\n' + PATTERN_LINE_START + '/scripts/x" rescue For the task text '),
   'example-distinct': (t) => t.replaceAll(exampleTask(t, cli), () => MEASUREMENT_TASKS[0]),
+  ...(cli === 'role' ? {
+    'role-heading': (t) => `${t}\n${ROLE_HEADING}\n`,
+    ...Object.fromEntries(Object.entries(ROLE_TOKENS).map(([k, tok]) => [`role-token:${k}`, (t) => t.replaceAll(tok, () => '')])),
+  } : {}),
 });
 const CMD_MUTATIONS = (cli) => ({
   'delegation-heading': (t) => `${t}\n${DELEGATION_HEADING}\n`,
@@ -180,6 +241,7 @@ const CMD_MUTATIONS = (cli) => ({
   'arguments-once': (t) => `${t}\n${ARGS}\n`,
   'allowed-agent': (t) => t.replace('  - Agent\n', () => ''),
   'allowed-bash': (t) => t.replace('  - Bash\n', () => ''),
+  'allowed-exact': (t) => t.replace('  - Agent\n', () => '  - Agent\n  - Read\n'),
 });
 
 let pass = 0;
@@ -203,12 +265,27 @@ const taskCodex = extractBlock(defs.codex, TASK_HEADING);
 const taskAgy = extractBlock(defs.antigravity, TASK_HEADING);
 report('task-text blocks identical across definitions', taskCodex !== null && taskCodex === taskAgy,
   'the two Task Text blocks differ');
+const taskRole = extractBlock(defs.role, TASK_HEADING);
+report('role task-text block equals codex block once its two reworded sentences are normalized',
+  taskRole !== null && taskRole.includes(ROLE_FULL) && taskRole.includes(ROLE_TAKE_OUT) && normRoleTask(taskRole) === taskCodex,
+  'the role Task Text block differs from the codex block beyond the two reworded sentences');
 const normDeleg = (cli) => {
   const b = extractBlock(cmds[cli], DELEGATION_HEADING);
   return b === null ? null : b.replaceAll(cli, '<cli>');
 };
-report('delegation blocks identical across commands', normDeleg('codex') !== null && normDeleg('codex') === normDeleg('antigravity'),
-  'the two Delegation blocks differ once the CLI name is replaced');
+report('delegation blocks identical across commands',
+  normDeleg('codex') !== null && normDeleg('codex') === normDeleg('antigravity') && normDeleg('codex') === normDeleg('role'),
+  'the three Delegation blocks differ once the CLI name is replaced');
+
+const queryTexts = Object.fromEntries(Object.keys(QUERY_COMMANDS).map((p) => [p, read(p)]));
+for (const [p, line] of Object.entries(QUERY_COMMANDS)) {
+  for (const r of checkQuery(queryTexts[p], line)) report(`${p}: ${r.name}`, r.ok, r.detail);
+}
+report('no role-cancel command exists', !existsSync(resolve(REPO_ROOT, NO_CANCEL_COMMAND)), `${NO_CANCEL_COMMAND} must not exist (cancel has no slash command)`);
+const patternOf = (t) => t.split('\n').filter((l) => l.startsWith(`${PATTERN_PREFIX}role-companion.mjs" rescue `));
+report('role command and definition carry the same one pattern line',
+  patternOf(cmds.role).length === 1 && patternOf(defs.role).length === 1 && patternOf(cmds.role)[0] === patternOf(defs.role)[0],
+  'role.md and role-rescue.md must each have one rescue pattern line and the lines must be equal');
 
 console.log('\n2. Negative checks (mutated copy must fail the named check)');
 for (const cli of clis) {
@@ -221,10 +298,30 @@ for (const cli of clis) {
     report(`${cli} command: mutation fails ${name}`, hit !== undefined && !hit.ok, 'check still passed on the mutated text');
   }
 }
+for (const [p, line] of Object.entries(QUERY_COMMANDS)) {
+  const base = queryTexts[p];
+  const lineMut = checkQuery(base.replace(line, () => line.replace(/ (status|result|claude setup)\b/, ' codex $1')), line).find((r) => r.name === 'query-line');
+  report(`${p}: mutation fails query-line`, lineMut !== undefined && !lineMut.ok, 'check still passed on the mutated text');
+  const toolMut = checkQuery(base.replace('  - Bash\n', () => '  - Bash\n  - Read\n'), line).find((r) => r.name === 'query-tools');
+  report(`${p}: mutation fails query-tools`, toolMut !== undefined && !toolMut.ok, 'check still passed on the mutated text');
+}
+{
+  const a = patternOf(defs.role.replace('rescue <role>', () => 'rescue'))[0];
+  report('mutation breaks the shared role pattern line', a !== patternOf(cmds.role)[0], 'pattern lines still equal after the mutation');
+}
 {
   const mutated = defs.codex.replace(TASK_TOKENS.runFirst, () => `${TASK_TOKENS.runFirst} `);
   const a = extractBlock(mutated, TASK_HEADING);
   report('mutation breaks task-text equality', a !== taskAgy, 'blocks still equal after the mutation');
+}
+{
+  const mutated = defs.role.replace(ROLE_FULL, () => `${ROLE_FULL} `);
+  report('mutation breaks role task-text equality', normRoleTask(extractBlock(mutated, TASK_HEADING)) !== taskCodex, 'blocks still equal after the mutation');
+}
+{
+  const mutated = defs.role.replace(ROLE_TAKE_OUT, () => CODEX_TAKE_OUT);
+  const b = extractBlock(mutated, TASK_HEADING);
+  report('role task-text check rejects an unreworded take-out sentence', !(b.includes(ROLE_TAKE_OUT) && normRoleTask(b) === taskCodex), 'role block passed without its reworded sentence');
 }
 {
   const mutated = cmds.codex.replace(CMD_TOKENS('codex').noRewrite, () => `${CMD_TOKENS('codex').noRewrite} `);

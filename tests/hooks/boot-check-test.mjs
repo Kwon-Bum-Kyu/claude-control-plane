@@ -70,12 +70,13 @@ const cleanup = [];
 const fresh = () => { const r = makeRoot(); cleanup.push(r); return r; };
 const agySetup = '/ccp:antigravity-setup';
 const codexSetup = '/ccp:codex-setup';
+const claudeSetup = '/ccp:claude-setup';
 
-// 1 — neither CLI installed
+// 1 — no CLI installed
 {
   const r = runHook(fresh());
-  check('neither CLI installed: exit 0 with one line naming both setup commands',
-    r.status === 0 && r.ctx?.startsWith(PREFIX) && !r.ctx.includes(' · ') && r.ctx.includes(agySetup) && r.ctx.includes(codexSetup), r.stdout);
+  check('no CLI installed: exit 0 with one line naming every setup command',
+    r.status === 0 && r.ctx?.startsWith(PREFIX) && !r.ctx.includes(' · ') && r.ctx.includes(agySetup) && r.ctx.includes(codexSetup) && r.ctx.includes(claudeSetup), r.stdout);
 }
 
 // 2 — only codex installed and sufficient
@@ -172,6 +173,14 @@ const codexSetup = '/ccp:codex-setup';
   writeFileSync(join(t, 'scripts', 'core', 'runtime.mjs'), 'export const x = {{{ ;\n');
   const r = runHook(root, join(t, 'hooks', 'boot-check.js'));
   check('unloadable core skips CLI checks quietly', r.status === 0 && r.stdout === '{}' && !/Error|Node\.js v/.test(r.stderr), r.stderr + r.stdout);
+}
+
+// 14 — only claude installed and configured
+{
+  const root = fresh(); stub(join(root, 'bin', 'claude'), { version: '2.1.332 (Claude Code)' });
+  mkdirSync(join(root, 'home', '.claude'));
+  const r = runHook(root);
+  check('only claude installed and configured: silent, no not-installed guidance', r.status === 0 && r.stdout === '{}', r.stdout);
 }
 
 for (const r of cleanup) rmSync(r, { recursive: true, force: true });

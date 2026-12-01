@@ -55,7 +55,7 @@ If the Bash result says the command was moved to the background instead of print
 | `--effort low\|medium\|high` | `-c model_reasoning_effort=<level>` | Codex has no direct flag; uses the TOML config override path |
 | `--sandbox read-only\|workspace-write\|danger-full-access` | `-s <mode>` | Antigravity's `--sandbox` is a valueless on/off flag and takes no mode |
 | `--cwd DIR` | `-C <dir>` | also accepted by Antigravity, as the working directory only (agy has no `-C` equivalent) |
-| `--model NAME` | `-m <model>` | Codex only — Antigravity rejects `--model` |
+| `--model NAME` | `-m <model>` | also accepted by Antigravity, which passes it as `--model <name>` |
 
 ## Output Format (Required)
 

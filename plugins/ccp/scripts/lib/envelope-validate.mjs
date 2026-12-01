@@ -7,14 +7,14 @@
 //   - oneOf success | error
 //   - success: summary ≤ 500 chars, exit_code === 0, tokens {input, output} required
 //   - error: code matches ^CCP-[A-Z]+-\d{3}$, recovery enum, exit_code ≥ 1
-//   - details.mode enum [antigravity, codex, router] (when present)
+//   - details.mode enum [antigravity, codex, router, claude, runner, fanout] (when present)
 //   - auto_routed (when present): boolean only — auto-delegation consistency check
 //   - summary_truncated (when present): exactly true — never emitted as false
 //   - details.reason_code (when mode=router): enum only — runtime defense
 
 const ERROR_CODE_RE = /^CCP-[A-Z]+-\d{3}$/;
 const RECOVERY_ENUM = new Set(['retry', 'fallback_claude', 'abort', 'user_action_required']);
-const MODE_ENUM = new Set(['antigravity', 'codex', 'router']);
+const MODE_ENUM = new Set(['antigravity', 'codex', 'router', 'claude', 'runner', 'fanout']);
 const ROUTER_REASON_CODE_ENUM = new Set([
   'AXIS_A_SLASH',
   'AXIS_A_OPTION',
@@ -110,7 +110,7 @@ export function validateEnvelope(env) {
     if (!env.details || typeof env.details !== 'object') {
       errors.push('details must be object when present');
     } else if (env.details.mode !== undefined && !MODE_ENUM.has(env.details.mode)) {
-      errors.push(`details.mode "${env.details.mode}" not in [antigravity, codex, router]`);
+      errors.push(`details.mode "${env.details.mode}" not in [antigravity, codex, router, claude, runner, fanout]`);
     } else if (env.details.mode === 'router') {
       // Router branch — enum-only, no free text (runtime defense).
       if (env.details.decision !== undefined && !ROUTER_DECISION_ENUM.has(env.details.decision)) {
