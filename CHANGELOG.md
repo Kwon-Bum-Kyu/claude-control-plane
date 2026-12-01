@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [v0.6.0] - 2026-12-01
+
 ### 추가
 
 - 역할 설정을 추가했습니다. `~/.claude/ccp.json`(전역)과 `<프로젝트 루트>/.claude/ccp.json`(프로젝트)에 역할 이름 하나로 러너(CLI)와 모델, 실행 옵션을 묶어 두고 `/ccp:role <역할> <과제>`로 위임합니다. 조회는 `/ccp:role-status`, `/ccp:role-result`이고, 슬래시 커맨드가 없는 취소는 `role-companion.mjs cancel <job_id>`로 실행합니다. 위임은 `role-rescue` 서브에이전트가 `role-companion.mjs`를 한 번 실행하는 방식이며 다른 rescue와 같이 envelope 한 장만 돌아옵니다. 역할 계층은 코어 밖(`scripts/role/`)에 있고 어댑터 계약의 55개 키는 바뀌지 않았습니다. 설정 파일의 형식과 병합 규칙은 [역할 설정](./docs/ko/roles.md) 문서에 있습니다.
@@ -174,7 +176,8 @@
 
 **전체 변경 이력**: https://github.com/Kwon-Bum-Kyu/claude-control-plane/commits/v0.2.0
 
-[Unreleased]: https://github.com/Kwon-Bum-Kyu/claude-control-plane/compare/v0.5.2...HEAD
+[Unreleased]: https://github.com/Kwon-Bum-Kyu/claude-control-plane/compare/v0.6.0...HEAD
+[v0.6.0]: https://github.com/Kwon-Bum-Kyu/claude-control-plane/releases/tag/v0.6.0
 [v0.5.2]: https://github.com/Kwon-Bum-Kyu/claude-control-plane/releases/tag/v0.5.2
 [v0.5.1]: https://github.com/Kwon-Bum-Kyu/claude-control-plane/releases/tag/v0.5.1
 [v0.5.0]: https://github.com/Kwon-Bum-Kyu/claude-control-plane/releases/tag/v0.5.0
