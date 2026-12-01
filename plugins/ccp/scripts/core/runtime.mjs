@@ -8,7 +8,8 @@
 // rejection of flags an adapter does not declare; status-time finalization of orphaned jobs;
 // foreground and background-worker runs judged by one shared outcome function (core/outcome.mjs)
 // on ETIMEDOUT alone; version probe bounded by the adapter's probe timeout; resolveBin and
-// compareSemver exported for the SessionStart hook.
+// compareSemver exported for the SessionStart hook; buildArgs also receives the job directory
+// (null when the foreground run keeps no job record) and the effective timeout.
 //
 // This is the single generic entry point every companion routes through.
 // It knows about *operation names* (setup, rescue, status, result, cancel,
@@ -655,8 +656,9 @@ function runForeground(ctx, { prompt, cwd, params }) {
     writeJobMeta(paths.JOBS_DIR, jobId, initialMeta);
   }
 
-  const args = adapter.buildArgs({ prompt, cwd, model: params.model, effort: params.effort, sandbox: params.sandbox, maxTokens: params.maxTokens, logFile });
   const timeoutMs = params.timeoutMs ?? adapter.timeouts.foreground;
+  const jobDir = jobId ? join(paths.JOBS_DIR, jobId) : null;
+  const args = adapter.buildArgs({ prompt, cwd, model: params.model, effort: params.effort, sandbox: params.sandbox, maxTokens: params.maxTokens, logFile, jobDir, timeoutMs });
   const start = Date.now();
   const r = runSync({ bin: ctx.bin, args, cwd, timeoutMs });
   const duration = Date.now() - start;
@@ -869,6 +871,7 @@ function handleTaskWorker(ctx, parsed) {
   const writeStatusAlias = !!adapter.supports.jobMetaStatusAlias;
 
   const logFile = adapter.result.logFileName ? join(paths.JOBS_DIR, jobId, adapter.result.logFileName) : null;
+  const timeoutMs = meta.params?.timeoutMs || adapter.timeouts.background;
   const args = adapter.buildArgs({
     prompt: meta.prompt,
     cwd: process.cwd(),
@@ -877,9 +880,11 @@ function handleTaskWorker(ctx, parsed) {
     sandbox: meta.params?.sandbox,
     maxTokens: meta.params?.maxTokens,
     logFile,
+    jobDir: join(paths.JOBS_DIR, jobId),
+    timeoutMs,
   });
   const start = Date.now();
-  const r = runSync({ bin: ctx.bin, args, cwd: process.cwd(), timeoutMs: meta.params?.timeoutMs || adapter.timeouts.background });
+  const r = runSync({ bin: ctx.bin, args, cwd: process.cwd(), timeoutMs });
   const duration = Date.now() - start;
   const { dir: artifactDir, resultPath } = jobArtifactPaths(adapter, paths, jobId);
   const logText = logFile ? readTextFileSafe(logFile) : '';

@@ -147,6 +147,7 @@ export default {
       write: { key: 'write', type: 'bool' },
       // Must stay declared: an undeclared flag is rejected, so dropping this would turn every --mcp call into an error.
       mcp: { key: 'mcp', type: 'string' },
+      model: { key: 'model', type: 'string' },
     },
     rejectFlags: [
       {
@@ -268,6 +269,11 @@ export default {
       message: 'The Antigravity free-tier quota has been exceeded',
       action: 'Try again later, or handle it with `/ccp:antigravity-rescue --fallback-claude "<original task>"`.' + FALLBACK_HINT,
       recovery: 'fallback', // V-a — outside the schema's recovery enum, preserved (knownViolations)
+    },
+    'CCP-AG-003': {
+      message: 'Antigravity does not recognize the selected model',
+      action: 'Run `agy models` to list model names, then fix --model or the role\'s "model".',
+      recovery: 'user_action_required',
     },
     'CCP-ROUTER-001': {
       message: 'The routing decision may be inefficient',
@@ -408,7 +414,7 @@ export default {
     },
   },
 
-  buildArgs({ prompt, maxTokens, logFile, sandbox }) {
+  buildArgs({ prompt, model, maxTokens, logFile, sandbox }) {
     const effectiveMaxTokens = Number.isFinite(maxTokens) ? maxTokens : DEFAULT_MAX_TOKENS;
     const tokenCappedPrompt = effectiveMaxTokens ? `${prompt}\n\n(Answer within ${effectiveMaxTokens} tokens if possible)` : prompt;
     // OUTPUT_CONTRACT is appended unconditionally — independent of the
@@ -426,6 +432,7 @@ export default {
     // and agents/antigravity-rescue.md for the risk notice and --sandbox
     // recommendation this flag ships alongside.
     if (!isSkipPermissionsOptedOut()) args.push('--dangerously-skip-permissions');
+    if (model) args.push('--model', model);
     // `-p <prompt>` must stay the last two elements of the array: older agy
     // releases treat a value-less flag placed immediately before `-p` as
     // swallowing the next token as its own value, so every boolean flag is
@@ -470,6 +477,8 @@ export default {
 
   classifyFailure({ stdout, stderr }) {
     const blob = `${stderr || ''}${stdout || ''}`;
+    // Checked before quota/auth: agy appends the model list to this message, which could match those patterns.
+    if (/invalid model selection/i.test(blob)) return 'CCP-AG-003';
     if (/quota|429|rate limit/i.test(blob)) return 'CCP-AG-002';
     if (/not logged in|sign in|authoriz|credential|login/i.test(blob)) return 'CCP-OAUTH-001';
     // A CLI too old to recognize --dangerously-skip-permissions rejects it as

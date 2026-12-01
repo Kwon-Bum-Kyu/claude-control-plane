@@ -97,7 +97,7 @@
       "properties": {
         "mode": {
           "type": "string",
-          "enum": ["antigravity", "codex", "router"]
+          "enum": ["antigravity", "codex", "router", "claude", "runner", "fanout"]
         },
         "job_id": { "type": ["string", "null"] },
         "model": { "type": ["string", "null"] },
@@ -166,6 +166,46 @@
                 "type": "boolean",
                 "description": "true if multi-signal OR (env.CI / env.CLAUDE_CODE_NONINTERACTIVE / env.CLAUDE_CODE_ENTRYPOINT) confidently detected headless. boolean only — reason emitted to stderr separately."
               }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "mode": { "const": "runner" } } },
+          "then": {
+            "properties": {
+              "runner": { "type": "string", "description": "Name of the runner declared under \"runners\" in ccp.json." }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "mode": { "const": "fanout" } } },
+          "then": {
+            "properties": {
+              "targets": {
+                "type": "array",
+                "description": "One entry per target of a multi-target role, in declaration order.",
+                "items": {
+                  "type": "object",
+                  "required": ["runner", "model", "ok", "error_code", "recovery", "job_id", "result_path"],
+                  "properties": {
+                    "runner": { "type": "string" },
+                    "model": { "type": ["string", "null"] },
+                    "ok": { "type": "boolean" },
+                    "error_code": { "type": ["string", "null"] },
+                    "recovery": { "type": ["string", "null"] },
+                    "job_id": { "type": ["string", "null"] },
+                    "result_path": { "type": ["string", "null"] }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "mode": { "const": "claude" } } },
+          "then": {
+            "properties": {
+              "cost_usd": { "type": ["number", "null"], "description": "total_cost_usd reported by the Claude CLI for this call." }
             }
           }
         }

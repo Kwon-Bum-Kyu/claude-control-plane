@@ -1,6 +1,6 @@
 ---
 description: Delegates heavy summarization, analysis, and large-context processing to Antigravity CLI (`agy`) to reduce main Claude context tokens.
-argument-hint: <task> [--background] [--max-tokens N] [--files <glob>] [--timeout-ms N] [--fallback-claude] [--mcp NAME[,NAME...]] [--sandbox] [--cwd DIR]
+argument-hint: <task> [--background] [--max-tokens N] [--files <glob>] [--timeout-ms N] [--fallback-claude] [--mcp NAME[,NAME...]] [--model NAME] [--sandbox] [--cwd DIR]
 allowed-tools:
   - Bash
   - Agent
@@ -20,7 +20,7 @@ $ARGUMENTS
 ## Usage
 
 ```
-/ccp:antigravity-rescue <task> [--background] [--max-tokens N] [--files <glob>] [--timeout-ms N] [--fallback-claude] [--mcp NAME[,NAME...]] [--sandbox] [--cwd DIR]
+/ccp:antigravity-rescue <task> [--background] [--max-tokens N] [--files <glob>] [--timeout-ms N] [--fallback-claude] [--mcp NAME[,NAME...]] [--model NAME] [--sandbox] [--cwd DIR]
 ```
 
 | Argument | Description |
@@ -32,6 +32,7 @@ $ARGUMENTS
 | `--timeout-ms N` | Response timeout for the foreground run or the background worker. If omitted, a foreground call through this command uses 540000: the `antigravity-rescue` subagent adds it so the companion answers before the 600000 ms Bash `timeout` the subagent sets. A background call uses the adapter default (600000), and running the companion directly uses 600000 for both. A foreground value above 540000 can return a moved-to-background notice instead of an envelope; use `--background` for long tasks |
 | `--fallback-claude` | Skip companion invocation. Main Claude handles the task directly (for reinvocation on the next turn after auth failure) |
 | `--mcp NAME[,NAME...]` | Before delegating, run `agy mcp list` once and stop with `CCP-MCP-001` if any named MCP server is not registered, is disabled, or the list cannot be read. Comma-separated; each name starts with a letter or digit and uses only letters, digits, `.`, `_`, `-`. Put the value after a space, as in `--mcp a,b`. Skipped together with `--fallback-claude` |
+| `--model NAME` | Passed to `agy` as `--model`. The value is a slug or display name from `agy models`. A wrong value stops with `CCP-AG-003` |
 | `--sandbox` | Constrain what the auto-approved tool calls can reach (passed to `agy` as `--sandbox`). Recommended for untrusted input — see the Security Notice below |
 | `--cwd DIR` | Directory the delegated `agy` runs in (default: the current directory). Rejected with `CCP-INVALID-001` if it is not an existing directory |
 
@@ -58,7 +59,7 @@ To disable auto-approval entirely, set `CCP_AGY_SKIP_PERMISSIONS=0` (also accept
 Only the `antigravity-rescue` subagent (`agents/antigravity-rescue.md`) runs the following single Bash pattern. Do not run it from this command; delegate as the Delegation section describes.
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/antigravity-companion.mjs" rescue --task "<task>" [--background] [--max-tokens N] [--files <glob>] [--timeout-ms N] [--fallback-claude] [--mcp NAME[,NAME...]] [--sandbox] [--cwd DIR]
+node "${CLAUDE_PLUGIN_ROOT}/scripts/antigravity-companion.mjs" rescue --task "<task>" [--background] [--max-tokens N] [--files <glob>] [--timeout-ms N] [--fallback-claude] [--mcp NAME[,NAME...]] [--model NAME] [--sandbox] [--cwd DIR]
 ```
 
 ## Output (Foreground Success)
@@ -93,6 +94,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/antigravity-companion.mjs" rescue --task "<t
 | `CCP-OAUTH-001` | fallback | Use `AskUserQuestion` to offer re-auth (run `agy` once), set `ANTIGRAVITY_API_KEY`, `/ccp:antigravity-rescue --fallback-claude`, or cancel |
 | `CCP-AG-002` | fallback | Explain quota limits and offer main-Claude fallback |
 | `CCP-MCP-001` | abort | Show the `action` commands (register or enable the MCP server) to the user, who runs them and then calls again. Do not run them on the user's behalf |
+| `CCP-AG-003` | user_action_required | Run `agy models` to list model names, then fix `--model` |
 | `CCP-INVALID-001` | abort | Show usage |
 | `CCP-TIMEOUT-001` | retry | Retry or recommend `--background` |
 
