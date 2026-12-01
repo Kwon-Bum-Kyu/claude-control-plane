@@ -79,7 +79,17 @@ npm install -g @openai/codex
 /ccp:codex-rescue "이 변경 사항의 diff 를 검토하고 잠재적인 버그를 찾아줘"
 ```
 
-Codex는 코드 리뷰, 버그 조사, diff 분석에 강합니다. `--effort`·`--model`은 Codex 전용 플래그이고, `--sandbox`·`--cwd`는 두 CLI가 모두 받지만 동작이 다릅니다. 각 플래그의 의미는 [슬래시 커맨드](./slash-commands.md)를 참고합니다.
+Codex는 코드 리뷰, 버그 조사, diff 분석에 강합니다. `--effort`는 Codex 전용 플래그이고, `--model`·`--sandbox`·`--cwd`는 두 CLI가 모두 받습니다(`--sandbox`의 동작은 다릅니다). 각 플래그의 의미는 [슬래시 커맨드](./slash-commands.md)를 참고합니다.
+
+### 역할로 위임
+
+러너와 모델, 권한 수준을 호출할 때마다 적는 대신 이름을 붙여 두려면 `ccp.json`에 역할을 정의합니다. 전역 파일(`~/.claude/ccp.json`)과 프로젝트 파일(`.claude/ccp.json`)에 둘 수 있습니다. `review`라는 역할을 정의했다면 다음처럼 호출합니다.
+
+```text
+/ccp:role review "이 변경 사항의 diff 를 검토하고 잠재적인 버그를 찾아줘"
+```
+
+첫 단어가 역할 이름이고 그 뒤 전체가 과제입니다. 역할은 Codex, Antigravity, Claude CLI(`claude`), 직접 선언한 CLI 중 하나를 가리키거나 여러 대상을 한꺼번에 가리킬 수 있습니다. Claude CLI를 러너로 쓰려면 먼저 `/ccp:claude-setup`으로 설치와 로그인 상태를 확인합니다. 설정 파일의 형식과 역할 키, 다중 대상은 [역할 설정](./roles.md) 문서를 참고합니다.
 
 ## 설정과 보안
 
@@ -93,6 +103,7 @@ Codex는 코드 리뷰, 버그 조사, diff 분석에 강합니다. `--effort`·
 | `CLAUDE_PLUGIN_ROOT` | 플러그인 자체의 설치 경로입니다. job 경로 계산에는 쓰이지 않습니다. |
 | `CCP_AGY_BIN` | `agy` 바이너리 경로를 재지정합니다. |
 | `CCP_CODEX_BIN` | `codex` 바이너리 경로를 재지정합니다. |
+| `CCP_CLAUDE_BIN` | `claude` 바이너리 경로를 재지정합니다. |
 | `CCP_AGY_SKIP_PERMISSIONS` | `--dangerously-skip-permissions` 자동 부착을 끄는 옵트아웃 변수입니다. |
 | `CCP_ENVELOPE_STRICT` | `1`이면 응답 형식 자체 검증에 실패했을 때 예외를 던집니다. 기본값은 표준 에러에 경고만 남기고 계속 진행하는 것입니다. |
 | `ANTIGRAVITY_API_KEY` | Antigravity를 API 키 방식으로 인증합니다. |
@@ -113,6 +124,7 @@ Antigravity 위임은 기본적으로 포그라운드와 백그라운드 호출 
 ## 다음 문서
 
 - [슬래시 커맨드](./slash-commands.md)
+- [역할 설정](./roles.md)
 - [라우터](./router.md)
 - [아키텍처](./architecture.md)
 - [문제 해결](./troubleshooting.md)

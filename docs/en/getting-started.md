@@ -79,7 +79,17 @@ Adding `--background` returns a response with a job identifier immediately, and 
 /ccp:codex-rescue "Review this change's diff and find potential bugs"
 ```
 
-Codex is strong at code review, bug investigation, and diff analysis. `--effort` and `--model` are Codex-only flags, while `--sandbox` and `--cwd` are accepted by both CLIs but behave differently. See [Slash commands](./slash-commands.md) for the meaning of each flag.
+Codex is strong at code review, bug investigation, and diff analysis. `--effort` is a Codex-only flag, while `--model`, `--sandbox`, and `--cwd` are accepted by both CLIs (`--sandbox` behaves differently). See [Slash commands](./slash-commands.md) for the meaning of each flag.
+
+### Delegating through a role
+
+Instead of writing the runner, model, and permission level on every call, you can give them a name by defining a role in `ccp.json`. It can live in the global file (`~/.claude/ccp.json`) and in the project file (`.claude/ccp.json`). If you defined a role named `review`, call it like this.
+
+```text
+/ccp:role review "Review the diff of this change and find potential bugs"
+```
+
+The first word is the role name and everything after it is the task. A role can point to one of Codex, Antigravity, the Claude CLI (`claude`), or a CLI you declared, or to several targets at once. To use the Claude CLI as a runner, first check its install and sign-in status with `/ccp:claude-setup`. See the [Roles](./roles.md) document for the format of the config files, the role keys, and multi-target roles.
 
 ## Configuration and security
 
@@ -93,6 +103,7 @@ Codex is strong at code review, bug investigation, and diff analysis. `--effort`
 | `CLAUDE_PLUGIN_ROOT` | The plugin's own install path. Not used in job path resolution. |
 | `CCP_AGY_BIN` | Overrides the `agy` binary path. |
 | `CCP_CODEX_BIN` | Overrides the `codex` binary path. |
+| `CCP_CLAUDE_BIN` | Overrides the `claude` binary path. |
 | `CCP_AGY_SKIP_PERMISSIONS` | An opt-out variable that turns off the automatic `--dangerously-skip-permissions` attachment. |
 | `CCP_ENVELOPE_STRICT` | If `1`, throws an exception when the response format's self-validation fails. The default is to log a warning to stderr and continue. |
 | `ANTIGRAVITY_API_KEY` | Authenticates Antigravity via API key. |
@@ -113,6 +124,7 @@ To turn off auto-approval entirely, set the environment variable `CCP_AGY_SKIP_P
 ## Next
 
 - [Slash commands](./slash-commands.md)
+- [Roles](./roles.md)
 - [Router](./router.md)
 - [Architecture](./architecture.md)
 - [Troubleshooting](./troubleshooting.md)

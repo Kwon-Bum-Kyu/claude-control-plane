@@ -6,6 +6,28 @@
 
 ## [Unreleased]
 
+### 추가
+
+- 역할 설정을 추가했습니다. `~/.claude/ccp.json`(전역)과 `<프로젝트 루트>/.claude/ccp.json`(프로젝트)에 역할 이름 하나로 러너(CLI)와 모델, 실행 옵션을 묶어 두고 `/ccp:role <역할> <과제>`로 위임합니다. 조회는 `/ccp:role-status`, `/ccp:role-result`이고, 슬래시 커맨드가 없는 취소는 `role-companion.mjs cancel <job_id>`로 실행합니다. 위임은 `role-rescue` 서브에이전트가 `role-companion.mjs`를 한 번 실행하는 방식이며 다른 rescue와 같이 envelope 한 장만 돌아옵니다. 역할 계층은 코어 밖(`scripts/role/`)에 있고 어댑터 계약의 55개 키는 바뀌지 않았습니다. 설정 파일의 형식과 병합 규칙은 [역할 설정](./docs/ko/roles.md) 문서에 있습니다.
+- 프로젝트 파일의 역할은 `sandbox` 키를 가질 수 없고(`CCP-ROLE-002`), 프로젝트 파일은 `runners`를 선언할 수 없습니다(`CCP-ROLE-003`). 저장소에 들어 있는 설정이 권한 상승이나 임의의 실행 파일을 정하지 못하게 하는 규칙입니다.
+- 전역 설정 파일의 `runners`에 실행 파일과 인자 템플릿을 적어 코드 없이 CLI를 붙이는 선언 러너를 추가했습니다.
+- 역할에 `runner` 대신 `targets`를 쓰면 한 과제를 2개 이상 8개 이하의 대상에 병렬로 맡기는 다중 대상 역할을 추가했습니다. 결과는 envelope 한 장이고, 일부 대상만 실패하면 성공 envelope이며 모든 대상이 실패해야 `CCP-ROLE-004`입니다. 코어에는 job 하나로 보입니다.
+- Claude Code CLI(`claude -p`)를 러너로 쓰는 claude 러너와 설치·인증 진단 커맨드 `/ccp:claude-setup`을 추가했습니다. `companion.mjs claude ...`도 해석됩니다. 역할에 권한 값(`sandbox`)이 없으면 `--permission-mode manual`로 실행하므로 사용자 설정의 기본 권한 모드와 무관하게 파일 쓰기와 셸 실행이 거부됩니다.
+- envelope의 `details.mode`에 `claude`, `runner`, `fanout`을 추가했습니다.
+- 새 오류 코드 15개를 추가했습니다. `CCP-ROLE-001`~`005`, `CCP-RUNNER-001`~`002`, `CCP-CLAUDE-001`~`007`, `CCP-AG-003`입니다.
+- 역할 설정 검사(`tests/companion/role-test.mjs`)를 추가했습니다. CI의 `companion-contract` 잡에 단계로 들어 있습니다.
+
+### 변경
+
+- `/ccp:antigravity-rescue`와 `antigravity-companion.mjs`가 `--model`을 받아 agy에 전달합니다. 이전에는 `CCP-INVALID-001`로 거부했습니다. 이에 따라 미선언 플래그를 거부하는 envelope의 `action`에 나오는 플래그 목록에도 `--model`이 들어갑니다.
+- agy가 `invalid model selection`으로 실패하면 `CCP-AG-003`으로 보고합니다. 이전에는 `CCP-AG-001`이었습니다.
+- 세션 시작 점검이 설치된 claude도 점검합니다. 버전이 낮거나 인증 신호(`ANTHROPIC_API_KEY` 또는 Claude 설정 디렉터리)가 없으면 안내하고, 지원 CLI가 하나도 설치되어 있지 않을 때의 안내에 `/ccp:claude-setup`이 더해집니다. claude만 설치되어 있어도 지원 CLI가 설치된 것으로 보므로, 이전에 나오던 지원 CLI가 없다는 안내는 나오지 않습니다. 상한은 그대로 CLI마다 5초, 훅 전체 15초이므로 점검할 CLI가 세 개가 되어 모두 응답하지 않으면 훅 상한에서 잘릴 수 있습니다.
+- 코어가 어댑터의 `buildArgs`에 job 디렉터리와 실제 적용되는 시간 제한을 함께 넘깁니다. 기존 어댑터는 이 값을 쓰지 않으므로 출력이 바뀌지 않습니다.
+
+### 제거
+
+- `poc/role-config/`를 삭제했습니다. 역할 설정 PoC의 기능은 본체 구현으로 대체되었고, 시나리오는 `tests/companion/role-test.mjs`가 이어받습니다.
+
 ## [v0.5.2] - 2026-11-25
 
 ### 추가

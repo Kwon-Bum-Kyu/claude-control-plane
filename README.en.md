@@ -29,7 +29,10 @@ Run the following commands to check the install and authentication status of the
 ```
 /ccp:antigravity-setup
 /ccp:codex-setup
+/ccp:claude-setup
 ```
+
+`/ccp:claude-setup` is needed only when a role uses the Claude CLI as its runner.
 
 See the [Getting started](./docs/en/getting-started.md) document for the Node.js version requirement and each CLI's install and authentication steps.
 
@@ -47,12 +50,31 @@ The following command delegates a code review to Codex.
 /ccp:codex-rescue "Review this PR's diff and point out potential bugs"
 ```
 
-In both examples, only the summary and the result file path return to the main session. See the [Slash commands](./docs/en/slash-commands.md) document for the rest of the usage.
+In both examples, only the summary and the result file path return to the main session.
+
+Instead of naming the runner and model on every call, you can bundle them into a role. Define a role in `~/.claude/ccp.json` like this,
+
+```json
+{
+  "roles": {
+    "research": { "runner": "antigravity" }
+  }
+}
+```
+
+and delegate by role name.
+
+```
+/ccp:role research "Summarize the core structure of this repository"
+```
+
+See the [Role configuration](./docs/en/roles.md) document for the config file format, merge rules, and multi-target roles. See the [Slash commands](./docs/en/slash-commands.md) document for the rest of the usage.
 
 ## Documentation
 
 - [Getting started](./docs/en/getting-started.md): covers prerequisites, CLI installation and authentication, first delegation examples, and configuration and security.
 - [Slash commands](./docs/en/slash-commands.md): documents the command list, flags, and the response envelope.
+- [Role configuration](./docs/en/roles.md): documents roles and runners in `ccp.json`, multi-target roles, and the claude runner.
 - [Router](./docs/en/router.md): documents how the 3-way routing decision works.
 - [Architecture](./docs/en/architecture.md): documents the design principles and delegation path.
 - [Troubleshooting](./docs/en/troubleshooting.md): documents error codes and frequently asked questions.
