@@ -137,6 +137,8 @@ jobs:
         run: node tests/hooks/boot-check-test.mjs
       - name: run golden diff capture-failure check (0 failures)
         run: node tests/companion/golden/diff-capture-failure-test.mjs
+      - name: run role config check (0 failures)
+        run: node tests/companion/role-test.mjs
 
   audit:
     name: harness-audit (>= 33/40)
